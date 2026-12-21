@@ -1842,3 +1842,40 @@ covers `external-path` and `cache-path`).
   depends on this.
 - **Build/Release:** iOS needs a rebuild for the strings to ship. The Android APK is unchanged
   and needs no rebuild — it loads the web app remotely.
+
+---
+
+### Update 22: iPhone home-screen name changed from "Peckers" to "PMS"
+
+**Date:** 2026-12-21
+**Type:** Config
+**Scope:** iOS project (`Info.plist`). Android unchanged.
+Branch `feat/ios-app` — not on `main`.
+**Files Modified:**
+- `ios/App/App/Info.plist`
+- `mobile-updates.md`
+
+**Summary:**
+The owner wants the name under the app icon on iPhones to read "PMS", matching the
+App Store Connect app record being created today (name "PMS", bundle `uk.co.peckers.app`).
+`CFBundleDisplayName` is the only place that name is set.
+
+**Changes:**
+1. `CFBundleDisplayName` `Peckers` → `PMS`.
+
+**Rationale:**
+Staff know the system as PMS; the home-screen label should match the TestFlight /
+App Store name they install it under. `npx cap sync ios` does not rewrite
+`CFBundleDisplayName` (only `cap add` seeds it from `appName`), so `capacitor.config.json`
+keeps `appName: "Peckers"` and the Android label is untouched.
+
+**Testing:**
+- `Info.plist` parsed with Python `plistlib`: ✓ well-formed, `CFBundleDisplayName = PMS`.
+- No other `CFBundleDisplayName` (no localised `InfoPlist.strings`) in the iOS project.
+- **NOT tested:** a build or a device — ships with the first `ios-testflight` run.
+
+**Impact:**
+- **Users:** iPhone staff see "PMS" under the icon. Android still shows "Peckers".
+- **Build/Release:** none beyond the next iOS build. Apple setup state at this point:
+  Admin access on PECKERS LTD (Team ID `5S77BS9M2B`), App ID `uk.co.peckers.app` with
+  Push, APNs key uploaded to Firebase `pms-app-8e58b` (dev + prod), app record "PMS" in progress.

@@ -1879,3 +1879,34 @@ keeps `appName: "Peckers"` and the Android label is untouched.
 - **Build/Release:** none beyond the next iOS build. Apple setup state at this point:
   Admin access on PECKERS LTD (Team ID `5S77BS9M2B`), App ID `uk.co.peckers.app` with
   Push, APNs key uploaded to Firebase `pms-app-8e58b` (dev + prod), app record "PMS" in progress.
+
+### Update 23: Fake-location check (PeckersLocation plugin) for clock-in/out
+
+**Date:** 2026-12-22
+**Type:** Feature
+**Scope:** Android (`MainActivity`, new plugin) and iOS (`PeckersBridgeViewController.swift`). Pairs with peckers-cashflow Update 321.
+**Files Modified:**
+- `android/app/src/main/java/uk/co/peckers/app/PeckersLocationPlugin.java` (new)
+- `android/app/src/main/java/uk/co/peckers/app/MainActivity.java`
+- `ios/App/App/PeckersBridgeViewController.swift`
+- `mobile-updates.md`
+
+**Summary:**
+The WebView's `navigator.geolocation` cannot tell a real position from one fed by a fake-GPS app, but the OS can. A small local Capacitor plugin, `PeckersLocation.checkSimulated()`, returns `{ simulated: true | false | null }`. The web app asks it at every clock press and the server refuses a `true`. The shell only reports the flag; the rule lives in the web repo.
+
+**Changes:**
+1. Android: `PeckersLocationPlugin` takes one fresh fix from GPS (else network) through `LocationManager` (`getCurrentLocation` on API 30+, `requestSingleUpdate` below), waiting up to 5 s, and reads `Location.isMock()` (`isFromMockProvider()` before API 31). If no fresh fix arrives, it uses any last-known fix under 2 minutes old. It returns null without location permission. No new permission and no Play Services dependency: the manifest already declares fine and coarse location.
+2. Android: registered in `MainActivity.onCreate` before `super.onCreate`, as local plugins must be.
+3. iOS: `PeckersLocationPlugin` (`CAPBridgedPlugin`, jsName `PeckersLocation`) does one `CLLocationManager.requestLocation()` and reads `sourceInformation.isSimulatedBySoftware` (iOS 15+, which is the deployment target). It times out after 5 s and returns null when not authorised. It lives in the existing Swift file so `project.pbxproj` needs no new source entry, and it is registered with `bridge?.registerPluginInstance` in `capacitorDidLoad`.
+
+**Rationale:**
+Fake-GPS apps were the remaining way to clock in from home through the app itself. Only the native layer can see the flag.
+
+**Testing:**
+- Android: `gradlew :app:compileReleaseJavaWithJavac` with JDK 21: ✓ compiles.
+- iOS: NOT built (no Mac here). It compiles in the next Codemagic `ios-testflight` run. Checked by reading it against the Capacitor 8 `CAPBridgedPlugin` pattern.
+- NOT tested on a device. To test: install a fake-GPS app, select it under Developer options → "Select mock location app", set a position at the store, and try to clock in. It should be refused with "Your phone is reporting a fake location…".
+
+**Impact:**
+- **Users:** Clocking with a fake-location app running is refused, but only in this new build. Older installed builds answer nothing (null), and the web app treats that as before.
+- **Build/Release:** needs a new APK and iOS build to take effect. Bump `versionCode`/`versionName` per RELEASE.md. Limits: a rooted or jailbroken phone with a spoofer that hides the mock flag, or someone calling the web app directly from a desktop browser, is not caught. Manager approval remains the backstop, and app attestation (Play Integrity / App Attest) would be the next step.

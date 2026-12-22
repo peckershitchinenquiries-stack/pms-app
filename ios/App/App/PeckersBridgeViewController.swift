@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import Capacitor
+import CoreLocation
 
 // The native behaviour the Android shell has in MainActivity: back navigation,
 // an offline screen, and a reload on resume after a new deployment. Plus the
@@ -28,6 +29,7 @@ class PeckersBridgeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(PeckersLocationPlugin())
         guard let webView = webView else { return }
 
         defaultStatusBarStyle = statusBarStyle
@@ -187,5 +189,71 @@ private final class NavigationObserver: NSObject, WKNavigationDelegate {
     private static func isConnectivityFailure(_ error: Error) -> Bool {
         let nsError = error as NSError
         return nsError.domain == NSURLErrorDomain && nsError.code != NSURLErrorCancelled
+    }
+}
+
+// Answers one question for the web app: is this phone's location faked? iOS 15+
+// marks locations simulated by software (Xcode, iAnyGo-style tools). What
+// happens next is the server's decision (peckers-cashflow lib/geofence-verify.ts);
+// this only reads the flag, and answers null whenever it can't tell. Lives in
+// this file so the Xcode project needs no new source entry.
+@objc(PeckersLocationPlugin)
+public class PeckersLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate {
+    public let identifier = "PeckersLocationPlugin"
+    public let jsName = "PeckersLocation"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "checkSimulated", returnType: CAPPluginReturnPromise)
+    ]
+
+    private static let waitSeconds: TimeInterval = 5
+
+    private var manager: CLLocationManager?
+    private var waiting: [CAPPluginCall] = []
+    // A late timeout from an earlier request must not answer a newer one.
+    private var generation = 0
+
+    @objc func checkSimulated(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let manager = self.manager ?? CLLocationManager()
+            self.manager = manager
+            manager.delegate = self
+
+            switch manager.authorizationStatus {
+            case .authorizedWhenInUse, .authorizedAlways:
+                break
+            default:
+                call.resolve(["simulated": NSNull()])
+                return
+            }
+
+            self.waiting.append(call)
+            guard self.waiting.count == 1 else { return }
+            self.generation += 1
+            let current = self.generation
+            manager.desiredAccuracy = kCLLocationAccuracyBest
+            manager.requestLocation()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.waitSeconds) { [weak self] in
+                guard let self = self, self.generation == current else { return }
+                self.finish(nil)
+            }
+        }
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        finish(location.sourceInformation?.isSimulatedBySoftware ?? false)
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        finish(nil)
+    }
+
+    private func finish(_ simulated: Bool?) {
+        guard !waiting.isEmpty else { return }
+        generation += 1
+        let calls = waiting
+        waiting = []
+        let value: Any = simulated.map { $0 as Any } ?? NSNull()
+        calls.forEach { $0.resolve(["simulated": value]) }
     }
 }

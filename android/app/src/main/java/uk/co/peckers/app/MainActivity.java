@@ -26,6 +26,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Local plugins must be registered before the bridge starts.
+        registerPlugin(PeckersLocationPlugin.class);
         super.onCreate(savedInstanceState);
         registerBackHandler();
     }
